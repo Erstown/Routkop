@@ -23,6 +23,7 @@ run_build() {
 	[ -n "${2:-}" ] && cp "$2" /tmp/vpnpool/sources/001.raw
 	if [ "${3:-}" = routing ]; then
 		uci set vpnpool.main.adaptive_routing=1
+		[ "${4:-}" = exclude ] && uci set vpnpool.main.mode=exclude
 		uci add_list vpnpool.routing.auto_domain=adaptive.example
 		uci add_list vpnpool.routing.domain=user.example
 		uci commit vpnpool
@@ -71,6 +72,18 @@ expect_jq "adaptive rule precedes user domain and community rules" "$(cat /etc/v
 	| ([$r[] | select((.value.domain_suffix // []) | index("user.example")) | .key][0]) as $u
 	| ([$r[] | select((.value.rule_set // []) | index("comm-telegram")) | .key][0]) as $c
 	| ($a < $u and $u < $c)'
+end
+
+# ---- Exclude mode: adaptive stays proxy; explicit and community rules go DIRECT ----
+run_build "$SUB" "" routing exclude
+begin "build/exclude-mode-routing-directions"
+expect_eq "exclude routing build exit code" "$BRC" 0
+expect_jq "adaptive proxy, user domain and community direct, final proxy" "$(cat /etc/vpnpool/sing-box.json)" '
+	(.route.rules) as $r
+	| ([$r[] | select((.domain_suffix // []) | index("adaptive.example"))][0].outbound) as $a
+	| ([$r[] | select((.domain_suffix // []) | index("user.example"))][0].outbound) as $u
+	| ([$r[] | select((.rule_set // []) | index("comm-telegram"))][0].outbound) as $c
+	| ($a=="proxy" and $u=="direct" and $c=="direct" and .route.final=="proxy")'
 end
 
 # ---- Routkop rule-set manager: retain a validated cache during upstream outage ----
