@@ -45,7 +45,7 @@ while [ $# -gt 0 ]; do
 				case "$_l" in 'header = "'*'"') _l=${_l#'header = "'}; rqh="$rqh${_l%'"'}$NL" ;; esac
 			done < "$2"
 			shift ;;
-		--connect-timeout|-e|--referer|-u|--user|-b|--cookie|-c|--cookie-jar|--retry|-r|--range|--limit-rate|--resolve|--interface|--max-filesize) shift ;;
+		--connect-timeout|-e|--referer|-u|--user|-b|--cookie|-c|--cookie-jar|--retry|-r|--range|--limit-rate|--resolve|--interface|--max-filesize|-m|--max-time) shift 2 ;;
 		-f|--fail) fail=1 ;;
 		-*) case "$1" in -*f*) case "$1" in --*) ;; *) fail=1 ;; esac ;; esac ;;   # e.g. -sfL
 		*) nurl=$((nurl + 1)); eval "url_$nurl=\$1" ;;
