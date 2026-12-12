@@ -48,13 +48,16 @@ update_sets() {
 	rm -rf "$NEXT"
 	mkdir -p "$NEXT" || return 1
 
-	# Read the complete package dump: on some UCI builds, "show <package>.<section>"
-	# is treated as a section lookup and returns no list entries. Never feed an empty
-	# here-document line to valid_name (that made an empty selection look corrupt).
-	local list_file="$SB_DATA/.rulesets-selected.$$"
+	# Read list values through OpenWrt's UCI shell API rather than parsing
+	# "uci show" output: section aliases and quoting differ across UCI builds.
+	local list_file="$SB_DATA/.rulesets-selected.$"
 	mkdir -p "$SB_DATA" || { rm -rf "$NEXT"; return 1; }
-	uci -q show vpnpool 2>/dev/null |
-		sed -n "s/^[^=]*\\.community='\\([a-z0-9_][a-z0-9_]*\\)'$/\\1/p" > "$list_file"
+	: > "$list_file" || { rm -rf "$NEXT"; return 1; }
+	[ -r /lib/functions.sh ] || { log "rulesets: UCI shell library is unavailable"; rm -f "$list_file"; rm -rf "$NEXT"; return 1; }
+	. /lib/functions.sh
+	_ruleset_add_community() { printf '%s\\n' "$1" >> "$list_file"; }
+	config_load vpnpool
+	config_list_foreach routing community _ruleset_add_community
 	while IFS= read -r name || [ -n "$name" ]; do
 		[ -n "$name" ] || continue
 		valid_name "$name" || {
