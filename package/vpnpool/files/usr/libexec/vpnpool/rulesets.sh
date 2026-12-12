@@ -29,9 +29,13 @@ validate_srs() { # $1=sing-box binary $2=file $3=tag
 			final:"direct"
 		}
 	}' > "$cfg" || { rm -f "$cfg"; return 1; }
-	"$bin" check -c "$cfg" >/dev/null 2>&1
+	local err="$cfg.err"
+	"$bin" check -c "$cfg" >"$err" 2>&1
 	local rc=$?
-	rm -f "$cfg"
+	if [ "$rc" -ne 0 ]; then
+		log "rulesets: sing-box rejected $file (tag $tag): $(tr '\n' ' ' < "$err" | cut -c1-240)"
+	fi
+	rm -f "$cfg" "$err"
 	return "$rc"
 }
 
