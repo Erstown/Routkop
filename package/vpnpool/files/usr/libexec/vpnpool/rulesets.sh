@@ -49,13 +49,20 @@ update_sets() {
 		file="$NEXT/$name.srs"
 		tmp="$file.part"
 		if ! curl -fLsS --connect-timeout 10 --max-time 120 "$BASE_URL/$name.srs" -o "$tmp"; then
-			log "rulesets: download failed: $name"
-			rm -rf "$NEXT"
-			return 1
+			# A transient upstream/network failure must not disable a previously working list.
+			# Reuse only a cached binary that the currently selected engine still accepts.
+			if [ -s "$LIVE/$name.srs" ] && validate_srs "$bin" "$LIVE/$name.srs" "cached-$name"; then
+				cp "$LIVE/$name.srs" "$tmp" || { rm -rf "$NEXT"; return 1; }
+				log "rulesets: download failed for $name; retaining validated cached copy"
+			else
+				log "rulesets: download failed and no valid cache exists: $name"
+				rm -rf "$NEXT"
+				return 1
+			fi
 		fi
 		[ -s "$tmp" ] || { log "rulesets: empty file: $name"; rm -rf "$NEXT"; return 1; }
 		if ! validate_srs "$bin" "$tmp" "check-$name"; then
-			log "rulesets: sing-box rejected SRS: $name"
+			log "rulesets: downloaded/cached SRS rejected by sing-box: $name"
 			rm -rf "$NEXT"
 			return 1
 		fi
