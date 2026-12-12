@@ -182,6 +182,11 @@ expect_true "the engine checks it" "$AWGBIN" check -c /tmp/vpnpool/sing-box.json
 expect_jq "nothing deferred" "$(cat /tmp/vpnpool/deferred.json)" 'length==0'
 expect_jq "build_status names the engine" "$(cat /tmp/vpnpool/build_status.json)" ".engine.bin==\"$AWGBIN\" and .engine.version==\"1.14.3-awg.1\" and .engine.awg==true and .deferred==0"
 end
+_st=$(sh $LX/status.sh 2>/dev/null)
+begin "awg/status-engine-block"
+expect_jq "engine in use + the AWG build" "$_st" ".engine.bin==\"$AWGBIN\" and .engine.version==\"1.14.3-awg.1\" and .engine.awg==true and .engine.awg_engine.installed==true and .awg==true"
+expect_jq "the AWG node is live with its id" "$_st" '[.nodes[] | select(.proto=="awg" and (.deferred|not))] | length==1 and (.[0].id|length)==12'
+end
 # An installed AWG engine must not replace stock sing-box for a pool without AWG endpoints.
 reset_state; engine_on
 mkdir -p /tmp/vpnpool/sources
@@ -194,11 +199,6 @@ expect_jq "engine status says stock, no AWG" "$(cat /tmp/vpnpool/build_status.js
 expect_jq "no AWG endpoint emitted" "$(cat /tmp/vpnpool/sing-box.json)" '[.endpoints[]? | select(.type=="awg")] | length==0'
 end
 engine_off
-_st=$(sh $LX/status.sh 2>/dev/null)
-begin "awg/status-engine-block"
-expect_jq "engine in use + the AWG build" "$_st" ".engine.bin==\"$AWGBIN\" and .engine.version==\"1.14.3-awg.1\" and .engine.awg==true and .engine.awg_engine.installed==true and .awg==true"
-expect_jq "the AWG node is live with its id" "$_st" '[.nodes[] | select(.proto=="awg" and (.deferred|not))] | length==1 and (.[0].id|length)==12'
-end
 engine_off
 
 
