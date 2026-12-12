@@ -21,6 +21,12 @@ run_build() {
 	mkdir -p /tmp/vpnpool/sources
 	cp "$1" /tmp/vpnpool/sources/000.raw
 	[ -n "${2:-}" ] && cp "$2" /tmp/vpnpool/sources/001.raw
+	if [ "${3:-}" = routing ]; then
+		uci set vpnpool.main.adaptive_routing=1
+		uci add_list vpnpool.routing.auto_domain=adaptive.example
+		uci add_list vpnpool.routing.domain=user.example
+		uci commit vpnpool
+	fi
 	_t0=$(date +%s)
 	run_with_timeout 120 sh /usr/libexec/vpnpool/build.sh > "$T_STATE/build.out" 2>&1
 	BRC=$?
@@ -54,6 +60,18 @@ expect_good_config
 expect_jq "nodes.json lists 3 nodes" "$(cat /tmp/vpnpool/nodes.json 2>/dev/null)" 'length==3'
 end
 metric build_clean_seconds "$BSECS"
+
+# ---- Routkop rule precedence: adaptive > explicit user domains > community lists ----
+run_build "$SUB" "" routing
+begin "build/routing-rule-precedence"
+expect_eq "routing build exit code" "$BRC" 0
+expect_jq "adaptive rule precedes user domain and community rules" "$(cat /etc/vpnpool/sing-box.json)" '
+	(.route.rules | to_entries) as $r
+	| ([$r[] | select((.value.domain_suffix // []) | index("adaptive.example")) | .key][0]) as $a
+	| ([$r[] | select((.value.domain_suffix // []) | index("user.example")) | .key][0]) as $u
+	| ([$r[] | select((.value.rule_set // []) | index("comm-telegram")) | .key][0]) as $c
+	| ($a < $u and $u < $c)'
+end
 
 # ---- poison: port out of range ----
 printf '%s\n%s\n' "$GOOD" "vless://$U@203.0.113.50:70000?type=tcp&security=tls&sni=p.example#Port70000" > "$SUB"
