@@ -40,7 +40,7 @@ update_sets() {
 	[ -x "$bin" ] || { log "rulesets: sing-box binary is not executable: $bin"; return 1; }
 	# Recover an interrupted previous build before touching its rollback directory. This also
 	# covers power loss between swapping LIVE/NEXT and the later config validation/commit.
-	[ -f "$TXN" ] && rollback_sets
+	if [ -f "$TXN" ]; then rollback_sets || return 1; fi
 	rm -rf "$NEXT"
 	mkdir -p "$NEXT" || return 1
 
