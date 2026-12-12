@@ -48,10 +48,21 @@ update_sets() {
 	rm -rf "$NEXT"
 	mkdir -p "$NEXT" || return 1
 
-	# UCI emits one community assignment per selected list. Names are validated before use
-	# as file names; the LuCI/API validator remains the source of the supported-list catalog.
-	while IFS= read -r name; do
-		valid_name "$name" || { log "rulesets: invalid community name"; rm -rf "$NEXT"; return 1; }
+	# Read the complete package dump: on some UCI builds, "show <package>.<section>"
+	# is treated as a section lookup and returns no list entries. Never feed an empty
+	# here-document line to valid_name (that made an empty selection look corrupt).
+	local list_file="$SB_DATA/.rulesets-selected.$$"
+	mkdir -p "$SB_DATA" || { rm -rf "$NEXT"; return 1; }
+	uci -q show vpnpool 2>/dev/null |
+		sed -n "s/^[^=]*\\.community='\\([a-z0-9_][a-z0-9_]*\\)'$/\\1/p" > "$list_file"
+	while IFS= read -r name || [ -n "$name" ]; do
+		[ -n "$name" ] || continue
+		valid_name "$name" || {
+			log "rulesets: invalid community name: $name"
+			rm -f "$list_file"
+			rm -rf "$NEXT"
+			return 1
+		}
 		selected=$((selected + 1))
 		file="$NEXT/$name.srs"
 		tmp="$file.part"
@@ -64,18 +75,18 @@ update_sets() {
 		else
 			rm -f "$tmp"
 			if [ -s "$LIVE/$name.srs" ] && validate_srs "$bin" "$LIVE/$name.srs" "cached-$name"; then
-				cp "$LIVE/$name.srs" "$tmp" || { rm -rf "$NEXT"; return 1; }
+				cp "$LIVE/$name.srs" "$tmp" || { rm -f "$list_file"; rm -rf "$NEXT"; return 1; }
 				log "rulesets: download unavailable or invalid for $name; retaining validated cached copy"
 			else
 				log "rulesets: download unavailable/invalid and no valid cache exists: $name"
+				rm -f "$list_file"
 				rm -rf "$NEXT"
 				return 1
 			fi
 		fi
-		mv -f "$tmp" "$file" || { rm -rf "$NEXT"; return 1; }
-	done <<EOF_LISTS
-$(uci -q show vpnpool.routing 2>/dev/null | sed -n "s/^vpnpool\.routing\.community='\([a-z0-9_][a-z0-9_]*\)'$/\1/p")
-EOF_LISTS
+		mv -f "$tmp" "$file" || { rm -f "$list_file"; rm -rf "$NEXT"; return 1; }
+	done < "$list_file"
+	rm -f "$list_file"
 
 	# Keep an explicit empty directory when no communities are selected: generator will emit
 	# no rule-set references and the previous selection must not remain active.
