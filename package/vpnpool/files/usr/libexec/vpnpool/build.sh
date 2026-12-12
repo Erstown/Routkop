@@ -114,6 +114,7 @@ build_status() {   # $1=true|false $2=error code ("" on success)
 	rm -f "$DROPS" "$SB_DATA/.build_report.json"
 }
 fail() {   # $1=error code [$2=exit code, default 1]
+	/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
 	trap - INT TERM HUP
 	rm -f "$NB" "$NB.x" "$NB.full" "$SB_CONF.new" "$SB_CONF.tmp" "$XRAY_NEW" "$XRAY_NEW.tmp"
 	build_status false "${1:-build_failed}"; exit "${2:-1}"
@@ -122,6 +123,7 @@ fail() {   # $1=error code [$2=exit code, default 1]
 # the previous build's ok. The live config and nodes.json are untouched (replaced only at the
 # end). build.sh holds no lock of its own.
 on_signal() {
+	/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
 	trap - INT TERM HUP
 	rm -f "$NB" "$NB.x" "$NB.full" "$SB_CONF.new" "$SB_CONF.tmp" "$XRAY_NEW" "$XRAY_NEW.tmp"
 	build_status false interrupted; exit 143
@@ -207,6 +209,12 @@ printf '%s' "$ENG_JSON" | jq -e 'type == "object" and (.bin | type == "string")'
 	|| ENG_JSON=$(jq -nc --arg b "$SB_BIN_DEFAULT" '{bin:$b, version:null, awg:false, sig:null, reason:null}')
 SB_BIN=$(printf '%s' "$ENG_JSON" | jq -r '.bin')
 SB_VER=$(printf '%s' "$ENG_JSON" | jq -r '.version // ""')
+# Download selected community SRS files ourselves. The old live cache is retained until
+# the complete generated config passes sing-box check; fail()/on_signal restore it.
+if ! /usr/libexec/vpnpool/rulesets.sh update "$SB_BIN"; then
+	log "build: selected routing rule-sets unavailable or invalid; keeping previous config"
+	fail rulesets_unavailable
+fi
 XRAY_BIN=$(xray_bin) || XRAY_BIN=""
 [ -s "$BAD_NODES" ] || echo '{}' > "$BAD_NODES"
 jq -c --argjson eng "$ENG_JSON" --slurpfile bad "$BAD_NODES" --argjson now "$(date +%s)" --argjson ttl "$BAD_TTL" \
@@ -323,6 +331,7 @@ fi
 # node in this pool). Its name ends in .json: xray picks the config format by the file name.
 rm -f "$XRAY_NEW"
 VPNPOOL_PROBE_URL=$(primary_probe_url) VPNPOOL_SB_VERSION="$SB_VER" VPNPOOL_XRAY_CONF="$XRAY_NEW" \
+VPNPOOL_RULESET_DIR="$CONF_DIR/rulesets" \
 	ucode /usr/libexec/vpnpool/generator.uc "$NB" > "$SB_CONF.new" 2>>"$SB_DATA/build.err"
 
 # Resilient validation. A SINGLE malformed node (unsupported flow, reality without
@@ -430,6 +439,8 @@ while ! "$SB_BIN" check -c "$SB_CONF.new" 2>"$SB_DATA/check.err"; do
 done
 
 mv "$SB_CONF.new" "$SB_CONF"
+# sing-box accepted the config referencing the new local rule-sets: discard the rollback copy.
+ /usr/libexec/vpnpool/rulesets.sh commit
 # the xray sidecar's config goes with it (none: no XHTTP node -> the daemon stops xray)
 if [ -s "$XRAY_NEW" ]; then
 	mv "$XRAY_NEW" "$XRAY_CONF"
