@@ -60,7 +60,7 @@ update_sets() {
 		# config_list_foreach implementations may pass a whitespace/newline-
 		# separated aggregate instead of one callback per list item.
 		for item in $1; do
-			[ -n "$item" ] && printf '%s\\n' "$item" >> "$list_file"
+			[ -n "$item" ] && printf '%s\n' "$item" >> "$list_file"
 		done
 	}
 	config_load vpnpool
