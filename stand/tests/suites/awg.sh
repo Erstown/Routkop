@@ -278,7 +278,8 @@ ucode $PARSER --with-id "$AW/l.txt" "$AFX/awg3.conf" > "$AW/n_awg.json" 2>/dev/n
 ucode $PARSER --with-id "$AW/l.txt" > "$AW/n_plain.json" 2>/dev/null
 route_on; engine_on
 VPNPOOL_SB_VERSION=1.12.25 VPNPOOL_RULESET_DIR="$AW/srs" ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g112.json"
-VPNPOOL_SB_VERSION=1.14.3-awg.1 VPNPOOL_RULESET_DIR="$AW/srs" ucode $LX/generator.uc "$AW/n_awg.json" > "$AW/g114.json"
+# Keep this cross-version fixture free of AWG endpoints: this case tests SRS portability, not AWG support.
+VPNPOOL_SB_VERSION=1.14.3-awg.1 VPNPOOL_RULESET_DIR="$AW/srs" ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g114.json"
 begin "awg/generator-1.12-form"
 expect_jq "local binary rule-sets, no remote downloader fields" "$(cat "$AW/g112.json")" \
 	'(.route.rule_set|length)>=1 and all(.route.rule_set[]; .type=="local" and .format=="binary" and (.path|startswith("/tmp/"))) and (has("http_clients")|not) and (.route|has("default_http_client")|not)'
