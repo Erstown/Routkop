@@ -1,6 +1,7 @@
 name: Build .ipk + .apk
 
 # Builds the packages (vpnpool + luci-app-vpnpool + luci-i18n-vpnpool-ru) with the official OpenWrt SDK for
+# The routing-engine branch is included in push triggers so rule-engine changes get the same gate.
 # both package-manager generations:
 #   - OpenWrt 24.10 SDK -> .ipk (opkg, OpenWrt <= 24.10)
 #   - OpenWrt 25.12 SDK -> .apk (apk,  OpenWrt 25.12+)
