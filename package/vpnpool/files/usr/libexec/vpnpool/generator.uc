@@ -154,29 +154,12 @@ let domains = uci.get('vpnpool', 'routing', 'domain') ?? [];
 if (type(domains) != 'array')
 	domains = [domains];
 
-// community lists -> sing-box remote SRS rule-sets (itdoginfo/allow-domains).
-// sing-box downloads and auto-updates them. SRS assets live in the latest release.
+// Community rule-sets are downloaded and validated by Routkop before generation.
+// sing-box only consumes local binary SRS files; it no longer owns update timing/network access.
 let communities = uci.get('vpnpool', 'routing', 'community') ?? [];
 if (type(communities) != 'array')
 	communities = [communities];
-
-let SRS_BASE = 'https://github.com/itdoginfo/allow-domains/releases/latest/download';
-// stand tests only: a local server with the SRS files (the stand has no network)
-if (length(getenv('VPNPOOL_SRS_BASE') ?? '')) SRS_BASE = getenv('VPNPOOL_SRS_BASE');
-// VALID_COMMUNITY: the one list lives in common.uc (the settings validator uses it too).
-
-// The config is generated FOR the engine that will run it (ROADMAP 4.2): build.sh passes its
-// `version -n` in VPNPOOL_SB_VERSION (enginecap.uc). sing-box >= 1.14 downloads rule-sets
-// through an HTTP client: `download_detour` is deprecated there (removed in 1.16) and the
-// implicit default client is deprecated too (it dials through the DEFAULT outbound = our
-// urltest). So on >= 1.14: a top-level http client WITHOUT a detour (= a plain direct dial)
-// as route.default_http_client. NOT `detour: "direct"`: 1.14 refuses that at the first download
-// ("detour to an empty direct outbound makes no sense" — a runtime error `check` does not see).
-// 1.12/1.13 (and an unknown version) keep download_detour, which they need.
-let SB_VER = getenv('VPNPOOL_SB_VERSION') ?? '';
-let sbv = match(SB_VER, /^([0-9]+)\.([0-9]+)/);
-let SB_GE_114 = sbv ? (int(sbv[1]) > 1 || (int(sbv[1]) == 1 && int(sbv[2]) >= 14)) : false;
-let HTTP_CLIENT_TAG = 'vpnpool-direct';
+let RULESET_DIR = getenv('VPNPOOL_RULESET_DIR') ?? '/etc/vpnpool/rulesets';
 
 let rule_sets = [];
 let comm_tags = [];
@@ -184,18 +167,12 @@ for (let c in communities) {
 	if (!VALID_COMMUNITY[c])
 		continue;
 	let tag = 'comm-' + c;
-	let rs = {
-		type: 'remote',
+	push(rule_sets, {
+		type: 'local',
 		tag: tag,
 		format: 'binary',
-		url: SRS_BASE + '/' + c + '.srs',
-		update_interval: '24h'
-	};
-	// < 1.14: download_detour routes the SRS download via the "direct" outbound (so it does not
-	// loop through the proxy before that is up) — verified on 1.12.25. >= 1.14: route
-	// default_http_client below (see SB_GE_114).
-	if (!SB_GE_114) rs.download_detour = 'direct';
-	push(rule_sets, rs);
+		path: RULESET_DIR + '/' + c + '.srs'
+	});
 	push(comm_tags, tag);
 }
 
@@ -386,13 +363,9 @@ else if (antidpi == '1' || antidpi == 'on')
 push(rules, { inbound: [ 'test-mixed-in' ], outbound: 'proxy' });
 if (length(node_tags))
 	push(rules, { inbound: [ 'node-test-in' ], outbound: 'vpnpool-test' });
-if (length(comm_tags))
-	push(rules, { rule_set: comm_tags, outbound: listed_ob });
-if (length(domains))
-	push(rules, { domain_suffix: domains, outbound: listed_ob });
-
-// Adaptive routing: domains auto-detected as blocked-for-direct (adaptive.sh) always
-// go through the proxy, regardless of selective/exclude mode.
+// Adaptive domains have the highest user-routing priority: they were explicitly
+// detected as unreachable through DIRECT and must stay on the proxy even when a community
+// rule-set would otherwise send the same domain DIRECT in exclude mode.
 let adaptive = opt('main', 'adaptive_routing', '0');
 let auto_domains = uci.get('vpnpool', 'routing', 'auto_domain') ?? [];
 if (type(auto_domains) != 'array')
@@ -403,6 +376,13 @@ for (let d in auto_domains)
 if (adaptive == '1' && length(auto_dom_clean))
 	push(rules, { domain_suffix: auto_dom_clean, outbound: 'proxy' });
 
+// Explicit user domains take precedence over community sets. Both use the selected
+// include/exclude direction; the community lists remain the broader fallback.
+if (length(domains))
+	push(rules, { domain_suffix: domains, outbound: listed_ob });
+if (length(comm_tags))
+	push(rules, { rule_set: comm_tags, outbound: listed_ob });
+
 let route = {
 	rules: rules,
 	final: final_ob,
@@ -410,9 +390,6 @@ let route = {
 };
 if (length(rule_sets))
 	route.rule_set = rule_sets;
-if (length(rule_sets) && SB_GE_114)
-	route.default_http_client = HTTP_CLIENT_TAG;
-
 // ---- inbound (tproxy) ----
 // NOTE: omit "network" so tproxy listens on BOTH tcp and udp. The field is a
 // single enum ("tcp"|"udp"); "tcp,udp" is invalid and fails sing-box check.
@@ -471,8 +448,6 @@ let config = {
 };
 if (dns)
 	config.dns = dns;
-if (length(rule_sets) && SB_GE_114)
-	config.http_clients = [ { tag: HTTP_CLIENT_TAG } ];   // no detour = direct dial (see SB_GE_114)
 config.inbounds = inbounds;
 if (length(endpoints))
 	config.endpoints = endpoints;          // sing-box >=1.13 WireGuard/AmneziaWG endpoints

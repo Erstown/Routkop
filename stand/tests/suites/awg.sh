@@ -187,6 +187,18 @@ begin "awg/status-engine-block"
 expect_jq "engine in use + the AWG build" "$_st" ".engine.bin==\"$AWGBIN\" and .engine.version==\"1.14.3-awg.1\" and .engine.awg==true and .engine.awg_engine.installed==true and .awg==true"
 expect_jq "the AWG node is live with its id" "$_st" '[.nodes[] | select(.proto=="awg" and (.deferred|not))] | length==1 and (.[0].id|length)==12'
 end
+# An installed AWG engine must not replace stock sing-box for a pool without AWG endpoints.
+reset_state; engine_on
+mkdir -p /tmp/vpnpool/sources
+printf '%s\\n' "$VLESS" > /tmp/vpnpool/sources/000.raw
+build
+begin "awg/build-vless-only-keeps-stock-engine"
+expect_eq "build.sh exit 0" "$BRC" 0
+expect_eq "stock binary recorded for a non-AWG pool" "$(cat /tmp/vpnpool/.sb_bin 2>/dev/null)" "$STOCK"
+expect_jq "engine status says stock, no AWG" "$(cat /tmp/vpnpool/build_status.json)" ".ok==true and .engine.bin==\"$STOCK\" and .engine.awg==false and .deferred==0"
+expect_jq "no AWG endpoint emitted" "$(cat /tmp/vpnpool/sing-box.json)" '[.endpoints[]? | select(.type=="awg")] | length==0'
+end
+engine_off
 engine_off
 
 
@@ -277,11 +289,12 @@ printf '%s\n' "$VLESS" > "$AW/l.txt"
 ucode $PARSER --with-id "$AW/l.txt" "$AFX/awg3.conf" > "$AW/n_awg.json" 2>/dev/null
 ucode $PARSER --with-id "$AW/l.txt" > "$AW/n_plain.json" 2>/dev/null
 route_on; engine_on
-VPNPOOL_SB_VERSION=1.12.25 ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g112.json"
-VPNPOOL_SB_VERSION=1.14.3-awg.1 ucode $LX/generator.uc "$AW/n_awg.json" > "$AW/g114.json"
+VPNPOOL_SB_VERSION=1.12.25 VPNPOOL_RULESET_DIR="$AW/srs" ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g112.json"
+# Keep this cross-version fixture free of AWG endpoints: this case tests SRS portability, not AWG support.
+VPNPOOL_SB_VERSION=1.14.3-awg.1 VPNPOOL_RULESET_DIR="$AW/srs" ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g114.json"
 begin "awg/generator-1.12-form"
-expect_jq "download_detour on every rule-set, no http client" "$(cat "$AW/g112.json")" \
-	'(.route.rule_set|length)>=1 and all(.route.rule_set[]; .download_detour=="direct") and (has("http_clients")|not) and (.route|has("default_http_client")|not)'
+expect_jq "local binary rule-sets, no remote downloader fields" "$(cat "$AW/g112.json")" \
+	'(.route.rule_set|length)>=1 and all(.route.rule_set[]; .type=="local" and .format=="binary" and (.path|startswith("/tmp/"))) and (has("http_clients")|not) and (.route|has("default_http_client")|not)'
 expect_true "stock check" "$STOCK" check -c "$AW/g112.json"
 end
 run_for "$STOCK" "$AW/g112.json" 5
@@ -292,8 +305,8 @@ expect_eq "no FATAL" "$(gcount FATAL "$RUN_LOG")" 0
 expect_eq "no deprecation warning" "$(gcount -i deprecated "$RUN_LOG")" 0
 end
 begin "awg/generator-1.14-form"
-expect_jq "http client without detour + route default, no download_detour" "$(cat "$AW/g114.json")" \
-	'.http_clients==[{tag:"vpnpool-direct"}] and .route.default_http_client=="vpnpool-direct" and all(.route.rule_set[]; has("download_detour")|not)'
+expect_jq "1.14 uses the same local rule-set format; no HTTP clients" "$(cat "$AW/g114.json")" \
+	'(.route.rule_set|length)>=1 and all(.route.rule_set[]; .type=="local" and .format=="binary" and (.path|startswith("/tmp/"))) and (has("http_clients")|not) and (.route|has("default_http_client")|not)'
 expect_true "engine check" "$AWGBIN" check -c "$AW/g114.json"
 end
 run_for "$AWGBIN" "$AW/g114.json" 5
@@ -303,21 +316,12 @@ expect_eq "clash API answers (start completed)" "$RUN_CLASH" 200
 expect_eq "no FATAL" "$(gcount FATAL "$RUN_LOG")" 0
 expect_eq "no deprecation warning" "$(gcount -i deprecated "$RUN_LOG")" 0
 end
-# control: the run check CAN say no — the 1.14 client with detour "direct" passes check and dies
-# (built here from the 1.12 form, independent of the generator's own choice)
-jq '.http_clients=[{tag:"vpnpool-direct",detour:"direct"}] | .route.default_http_client="vpnpool-direct"
-	| .route.rule_set |= map(del(.download_detour))' "$AW/g112.json" > "$AW/g114det.json"
-run_for "$AWGBIN" "$AW/g114det.json" 4
-begin "awg/generator-run-check-says-no"
-expect_true "control config passes check" "$AWGBIN" check -c "$AW/g114det.json"
-expect_eq "but it does not run" "$RUN_ALIVE" 0
-expect_true "FATAL: detour to an empty direct" grep -q 'FATAL.*empty direct' "$RUN_LOG"
-end
-# and the stock 1.12 refuses the 1.14 form: the version gate is needed
-begin "awg/generator-1.14-form-refused-by-1.12"
-VPNPOOL_SB_VERSION=1.14.3-awg.1 ucode $LX/generator.uc "$AW/n_plain.json" > "$AW/g114p.json"
-expect_jq "control: no AWG endpoint in this config" "$(cat "$AW/g114p.json")" '(.endpoints // []) | length == 0'
-expect_true "stock check refuses the 1.14 form" sh -c '! "$1" check -c "$2" >/dev/null 2>&1' _ "$STOCK" "$AW/g114p.json"
+# The same local SRS configuration is portable across engine versions.
+begin "awg/local-rule-sets-version-independent"
+expect_true "stock 1.12 accepts config generated for 1.14" "$STOCK" check -c "$AW/g114.json"
+expect_true "1.14 engine accepts config generated for 1.12" "$AWGBIN" check -c "$AW/g112.json"
+expect_jq "no remote SRS URLs or update intervals remain" "$(cat "$AW/g114.json")" \
+	'all(.route.rule_set[]; (has("url")|not) and (has("update_interval")|not) and (has("download_detour")|not))'
 end
 
 # ======================= vpn:// -> awgdecode -> parser -> generator -> engine, field by field ===========

@@ -21,6 +21,13 @@ run_build() {
 	mkdir -p /tmp/vpnpool/sources
 	cp "$1" /tmp/vpnpool/sources/000.raw
 	[ -n "${2:-}" ] && cp "$2" /tmp/vpnpool/sources/001.raw
+	if [ "${3:-}" = routing ]; then
+		uci set vpnpool.main.adaptive_routing=1
+		[ "${4:-}" = exclude ] && uci set vpnpool.main.mode=exclude
+		uci add_list vpnpool.routing.auto_domain=adaptive.example
+		uci add_list vpnpool.routing.domain=user.example
+		uci commit vpnpool
+	fi
 	_t0=$(date +%s)
 	run_with_timeout 120 sh /usr/libexec/vpnpool/build.sh > "$T_STATE/build.out" 2>&1
 	BRC=$?
@@ -54,6 +61,101 @@ expect_good_config
 expect_jq "nodes.json lists 3 nodes" "$(cat /tmp/vpnpool/nodes.json 2>/dev/null)" 'length==3'
 end
 metric build_clean_seconds "$BSECS"
+
+# ---- Routkop rule precedence: adaptive > explicit user domains > community lists ----
+run_build "$SUB" "" routing
+begin "build/routing-rule-precedence"
+expect_eq "routing build exit code" "$BRC" 0
+expect_jq "adaptive rule precedes user domain and community rules" "$(cat /etc/vpnpool/sing-box.json)" '
+	(.route.rules | to_entries) as $r
+	| ([$r[] | select((.value.domain_suffix // []) | index("adaptive.example")) | .key][0]) as $a
+	| ([$r[] | select((.value.domain_suffix // []) | index("user.example")) | .key][0]) as $u
+	| ([$r[] | select((.value.rule_set // []) | index("comm-telegram")) | .key][0]) as $c
+	| ($a < $u and $u < $c)'
+end
+
+# ---- Exclude mode: adaptive stays proxy; explicit and community rules go DIRECT ----
+run_build "$SUB" "" routing exclude
+begin "build/exclude-mode-routing-directions"
+expect_eq "exclude routing build exit code" "$BRC" 0
+expect_jq "adaptive proxy, user domain and community direct, final proxy" "$(cat /etc/vpnpool/sing-box.json)" '
+	(.route.rules) as $r
+	| ([$r[] | select((.domain_suffix // []) | index("adaptive.example"))][0].outbound) as $a
+	| ([$r[] | select((.domain_suffix // []) | index("user.example"))][0].outbound) as $u
+	| ([$r[] | select((.rule_set // []) | index("comm-telegram"))][0].outbound) as $c
+	| ($a=="proxy" and $u=="direct" and $c=="direct" and .route.final=="proxy")'
+end
+
+# ---- Routkop rule-set manager: retain a validated cache during upstream outage ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets
+cp "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 503 -
+SB_BIN_TEST=$(command -v sing-box)
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >"$T_STATE/rulesets.out" 2>&1 || RSC=$?
+[ "$RSC" -eq 0 ] || { echo "      rulesets diagnostic: $(tr '\n' ' ' < "$T_STATE/rulesets.out" | cut -c1-500)"; }
+begin "build/rulesets-keep-valid-cache-on-download-failure"
+expect_eq "update succeeds with a valid cached SRS" "$RSC" 0
+expect_true "cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+end
+
+# ---- a 200 response with an invalid SRS must also fall back to a valid cached copy ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets "$T_STATE/build"
+cp "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+printf 'not-an-srs\n' > "$T_STATE/build/invalid.srs"
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 200 "$T_STATE/build/invalid.srs"
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >"$T_STATE/rulesets.out" 2>&1 || RSC=$?
+[ "$RSC" -eq 0 ] || { echo "      rulesets diagnostic: $(tr '\n' ' ' < "$T_STATE/rulesets.out" | cut -c1-500)"; }
+begin "build/rulesets-invalid-download-falls-back-to-cache"
+expect_eq "update succeeds with cached SRS" "$RSC" 0
+expect_true "valid cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+end
+
+# ---- without a valid cache, failed download leaves the previous live directory untouched ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets
+printf 'previous-live-marker\n' > /etc/vpnpool/rulesets/previous.marker
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 503 -
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+begin "build/rulesets-failed-update-preserves-live-directory"
+expect_true "update fails without cache" [ "$RSC" -ne 0 ]
+expect_true "previous live marker remains" [ -s /etc/vpnpool/rulesets/previous.marker ]
+expect_true "no partial telegram SRS installed" [ ! -e /etc/vpnpool/rulesets/telegram.srs ]
+end
+
+# ---- interrupted SRS activation: restore the previous directory when the swap began ----
+reset_state
+mkdir -p /etc/vpnpool/rulesets /etc/vpnpool/.rulesets.previous /tmp/vpnpool
+printf 'new-live\n' > /etc/vpnpool/rulesets/new.marker
+printf 'old-live\n' > /etc/vpnpool/.rulesets.previous/old.marker
+: > /tmp/vpnpool/.rulesets-transaction
+/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
+begin "build/rulesets-interrupted-swap-restores-previous"
+expect_true "old live directory restored" [ -s /etc/vpnpool/rulesets/old.marker ]
+expect_true "new live directory discarded" [ ! -e /etc/vpnpool/rulesets/new.marker ]
+expect_true "transaction marker cleared" [ ! -e /tmp/vpnpool/.rulesets-transaction ]
+end
+
+# ---- marker created before the old directory moved: rollback must preserve the untouched LIVE ----
+reset_state
+mkdir -p /etc/vpnpool/rulesets /tmp/vpnpool
+printf 'untouched-live\n' > /etc/vpnpool/rulesets/keep.marker
+: > /tmp/vpnpool/.rulesets-transaction
+/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
+begin "build/rulesets-interrupted-before-swap-preserves-live"
+expect_true "original live directory remains" [ -s /etc/vpnpool/rulesets/keep.marker ]
+expect_true "transaction marker cleared" [ ! -e /tmp/vpnpool/.rulesets-transaction ]
+end
 
 # ---- poison: port out of range ----
 printf '%s\n%s\n' "$GOOD" "vless://$U@203.0.113.50:70000?type=tcp&security=tls&sni=p.example#Port70000" > "$SUB"

@@ -708,7 +708,9 @@ end
 # ---- the service off: the Nodes list follows the change without the daemon (listbuild.sh) ----
 # (a node added with the VPN off stayed out of the list until the VPN was turned on)
 has_node1() { jq -e 'map(.tag) | index("Node1") != null' /tmp/vpnpool/nodes.json >/dev/null 2>&1; }
-reset_state; daemon_stop
+reset_state; mock_on; daemon_stop
+# The offline list build still validates the configured community SRS files.
+# Serve deterministic fixtures so this case tests list rebuilding, not WAN access.
 rcall add "$(jarg --arg t "$L1" '{text:$t}')"
 i=0; while ! has_node1 && [ $i -lt 300 ]; do msleep 100; i=$((i+1)); done
 begin "rpcd/add/service-off-list-rebuilt"
