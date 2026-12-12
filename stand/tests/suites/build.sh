@@ -73,6 +73,36 @@ expect_jq "adaptive rule precedes user domain and community rules" "$(cat /etc/v
 	| ($a < $u and $u < $c)'
 end
 
+# ---- Routkop rule-set manager: retain a validated cache during upstream outage ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets
+cp "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 503 -
+SB_BIN_TEST=$(command -v sing-box)
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+begin "build/rulesets-keep-valid-cache-on-download-failure"
+expect_eq "update succeeds with a valid cached SRS" "$RSC" 0
+expect_true "cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+end
+
+# ---- without a valid cache, failed download leaves the previous live directory untouched ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets
+printf 'previous-live-marker\n' > /etc/vpnpool/rulesets/previous.marker
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 503 -
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+begin "build/rulesets-failed-update-preserves-live-directory"
+expect_true "update fails without cache" [ "$RSC" -ne 0 ]
+expect_true "previous live marker remains" [ -s /etc/vpnpool/rulesets/previous.marker ]
+expect_true "no partial telegram SRS installed" [ ! -e /etc/vpnpool/rulesets/telegram.srs ]
+end
+
 # ---- poison: port out of range ----
 printf '%s\n%s\n' "$GOOD" "vless://$U@203.0.113.50:70000?type=tcp&security=tls&sni=p.example#Port70000" > "$SUB"
 run_build "$SUB"
