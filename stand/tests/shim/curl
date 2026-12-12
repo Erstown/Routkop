@@ -29,14 +29,14 @@ ua=""; maxt=""; wfmt=""; hdr=""; fail=0; proxy=""; method=GET; hasdata=0; rqh=""
 nurl=0; nout=0
 while [ $# -gt 0 ]; do
 	case "$1" in
-		-o|--output) nout=$((nout + 1)); eval "out_$nout=\$2"; shift 2 ;;
+		-o|--output) nout=$((nout + 1)); eval "out_$nout=\$2"; shift ;;
 		-w|--write-out) wfmt="$2"; shift ;;
 		-D|--dump-header) hdr="$2"; shift ;;
 		-x|--proxy) proxy="$2"; shift ;;
 		-X|--request) method="$2"; shift ;;
 		-d|--data|--data-raw|--data-binary|--data-urlencode|-F|--form) hasdata=1; shift ;;
 		-A|--user-agent) ua="$2"; shift ;;
-		-m|--max-time) maxt="$2"; shift 2 ;;
+		-m|--max-time) maxt="$2"; shift ;;
 		-H|--header) rqh="$rqh$2$NL"; shift ;;
 		-K|--config)
 			# only the `header = "..."` lines (what the package writes); builtins only: the status
@@ -45,7 +45,7 @@ while [ $# -gt 0 ]; do
 				case "$_l" in 'header = "'*'"') _l=${_l#'header = "'}; rqh="$rqh${_l%'"'}$NL" ;; esac
 			done < "$2"
 			shift ;;
-		--connect-timeout|-e|--referer|-u|--user|-b|--cookie|-c|--cookie-jar|--retry|-r|--range|--limit-rate|--resolve|--interface|--max-filesize) shift 2 ;;
+		--connect-timeout|-e|--referer|-u|--user|-b|--cookie|-c|--cookie-jar|--retry|-r|--range|--limit-rate|--resolve|--interface|--max-filesize) shift ;;
 		-f|--fail) fail=1 ;;
 		-*) case "$1" in -*f*) case "$1" in --*) ;; *) fail=1 ;; esac ;; esac ;;   # e.g. -sfL
 		*) nurl=$((nurl + 1)); eval "url_$nurl=\$1" ;;
