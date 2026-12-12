@@ -88,6 +88,21 @@ expect_eq "update succeeds with a valid cached SRS" "$RSC" 0
 expect_true "cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
 end
 
+# ---- a 200 response with an invalid SRS must also fall back to a valid cached copy ----
+reset_state
+mock_on
+mkdir -p /etc/vpnpool/rulesets "$T_STATE/build"
+cp "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+printf 'not-an-srs\\n' > "$T_STATE/build/invalid.srs"
+sed -i '/telegram\\.srs/d' /tmp/curlmock/rules
+mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 200 "$T_STATE/build/invalid.srs"
+RSC=0
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+begin "build/rulesets-invalid-download-falls-back-to-cache"
+expect_eq "update succeeds with cached SRS" "$RSC" 0
+expect_true "valid cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
+end
+
 # ---- without a valid cache, failed download leaves the previous live directory untouched ----
 reset_state
 mock_on
