@@ -55,7 +55,14 @@ update_sets() {
 	: > "$list_file" || { rm -rf "$NEXT"; return 1; }
 	[ -r /lib/functions.sh ] || { log "rulesets: UCI shell library is unavailable"; rm -f "$list_file"; rm -rf "$NEXT"; return 1; }
 	. /lib/functions.sh
-	_ruleset_add_community() { printf '%s\\n' "$1" >> "$list_file"; }
+	_ruleset_add_community() {
+		local item
+		# config_list_foreach implementations may pass a whitespace/newline-
+		# separated aggregate instead of one callback per list item.
+		for item in $1; do
+			[ -n "$item" ] && printf '%s\\n' "$item" >> "$list_file"
+		done
+	}
 	config_load vpnpool
 	config_list_foreach routing community _ruleset_add_community
 	while IFS= read -r name || [ -n "$name" ]; do
