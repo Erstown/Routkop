@@ -76,7 +76,21 @@ reset_state() {   # fresh config + empty runtime/persistent dirs + no mocks + no
 	rm -f /etc/crontabs/root /tmp/dhcp.leases
 }
 
-mock_on()   { mkdir -p /tmp/curlmock; : > /tmp/curlmock/enabled; : > /tmp/curlmock/rules; }
+# A tiny valid SRS fixture lets build.sh tests exercise Routkop's local-rule-set path
+# without depending on GitHub or the public allow-domains release.
+RULESET_FIXTURE="$T_STATE/ruleset.srs"
+if [ ! -s "$RULESET_FIXTURE" ]; then
+	printf '%s\n' '{"version":1,"rules":[{"domain_suffix":["example.com"]}]}' > "$T_STATE/ruleset-source.json"
+	sing-box rule-set compile -o "$RULESET_FIXTURE" "$T_STATE/ruleset-source.json" >/dev/null 2>&1 \
+		|| die "cannot compile the test SRS fixture"
+fi
+mock_on() {
+	mkdir -p /tmp/curlmock; : > /tmp/curlmock/enabled; : > /tmp/curlmock/rules
+	_base=${VPNPOOL_SRS_BASE:-https://github.com/itdoginfo/allow-domains/releases/latest/download}
+	for _community in russia_inside russia_outside geoblock block porn news anime youtube hdrezka tiktok google_ai google_play google_meet hodca discord meta twitter cloudflare cloudfront digitalocean hetzner ovh telegram roblox; do
+		printf 'GET %s/%s.srs\t200\t%s\t-\t0.010\t0\n' "$_base" "$_community" "$RULESET_FIXTURE" >> /tmp/curlmock/rules
+	done
+}
 mock_rule() {   # <key-glob> <code> [body-file] [headers-file] [time_connect] [sleep seconds]
 	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "${3:--}" "${4:--}" "${5:-0.010}" "${6:-0}" >> /tmp/curlmock/rules
 }
