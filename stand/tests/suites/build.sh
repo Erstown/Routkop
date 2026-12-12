@@ -93,8 +93,8 @@ reset_state
 mock_on
 mkdir -p /etc/vpnpool/rulesets "$T_STATE/build"
 cp "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
-printf 'not-an-srs\\n' > "$T_STATE/build/invalid.srs"
-sed -i '/telegram\\.srs/d' /tmp/curlmock/rules
+printf 'not-an-srs\n' > "$T_STATE/build/invalid.srs"
+sed -i '/telegram\.srs/d' /tmp/curlmock/rules
 mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 200 "$T_STATE/build/invalid.srs"
 RSC=0
 /usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
@@ -121,8 +121,8 @@ end
 # ---- interrupted SRS activation: restore the previous directory when the swap began ----
 reset_state
 mkdir -p /etc/vpnpool/rulesets /etc/vpnpool/.rulesets.previous /tmp/vpnpool
-printf 'new-live\\n' > /etc/vpnpool/rulesets/new.marker
-printf 'old-live\\n' > /etc/vpnpool/.rulesets.previous/old.marker
+printf 'new-live\n' > /etc/vpnpool/rulesets/new.marker
+printf 'old-live\n' > /etc/vpnpool/.rulesets.previous/old.marker
 : > /tmp/vpnpool/.rulesets-transaction
 /usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
 begin "build/rulesets-interrupted-swap-restores-previous"
@@ -134,7 +134,7 @@ end
 # ---- marker created before the old directory moved: rollback must preserve the untouched LIVE ----
 reset_state
 mkdir -p /etc/vpnpool/rulesets /tmp/vpnpool
-printf 'untouched-live\\n' > /etc/vpnpool/rulesets/keep.marker
+printf 'untouched-live\n' > /etc/vpnpool/rulesets/keep.marker
 : > /tmp/vpnpool/.rulesets-transaction
 /usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
 begin "build/rulesets-interrupted-before-swap-preserves-live"
