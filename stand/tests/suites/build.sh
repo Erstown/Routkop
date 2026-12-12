@@ -95,7 +95,8 @@ sed -i '/telegram\.srs/d' /tmp/curlmock/rules
 mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 503 -
 SB_BIN_TEST=$(command -v sing-box)
 RSC=0
-/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >"$T_STATE/rulesets.out" 2>&1 || RSC=$?
+[ "$RSC" -eq 0 ] || { echo "      rulesets diagnostic: $(tr '\n' ' ' < "$T_STATE/rulesets.out" | cut -c1-500)"; }
 begin "build/rulesets-keep-valid-cache-on-download-failure"
 expect_eq "update succeeds with a valid cached SRS" "$RSC" 0
 expect_true "cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
@@ -110,7 +111,8 @@ printf 'not-an-srs\n' > "$T_STATE/build/invalid.srs"
 sed -i '/telegram\.srs/d' /tmp/curlmock/rules
 mock_rule 'GET https://github.com/itdoginfo/allow-domains/releases/latest/download/telegram.srs' 200 "$T_STATE/build/invalid.srs"
 RSC=0
-/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >/dev/null 2>&1 || RSC=$?
+/usr/libexec/vpnpool/rulesets.sh update "$SB_BIN_TEST" >"$T_STATE/rulesets.out" 2>&1 || RSC=$?
+[ "$RSC" -eq 0 ] || { echo "      rulesets diagnostic: $(tr '\n' ' ' < "$T_STATE/rulesets.out" | cut -c1-500)"; }
 begin "build/rulesets-invalid-download-falls-back-to-cache"
 expect_eq "update succeeds with cached SRS" "$RSC" 0
 expect_true "valid cached telegram SRS retained" cmp -s "$RULESET_FIXTURE" /etc/vpnpool/rulesets/telegram.srs
