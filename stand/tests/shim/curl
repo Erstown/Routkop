@@ -29,7 +29,7 @@ ua=""; maxt=""; wfmt=""; hdr=""; fail=0; proxy=""; method=GET; hasdata=0; rqh=""
 nurl=0; nout=0
 while [ $# -gt 0 ]; do
 	case "$1" in
-		-o|--output) nout=$((nout + 1)); eval "out_$nout=\$2"; shift ;;
+		-o|--output) nout=$((nout + 1)); eval "out_$nout=\$2"; shift 2 ;;
 		-w|--write-out) wfmt="$2"; shift ;;
 		-D|--dump-header) hdr="$2"; shift ;;
 		-x|--proxy) proxy="$2"; shift ;;
