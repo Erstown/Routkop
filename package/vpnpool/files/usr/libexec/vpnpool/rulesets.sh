@@ -51,23 +51,22 @@ update_sets() {
 		selected=$((selected + 1))
 		file="$NEXT/$name.srs"
 		tmp="$file.part"
-		if ! curl -fLsS --connect-timeout 10 --max-time 120 "$BASE_URL/$name.srs" -o "$tmp"; then
-			# A transient upstream/network failure must not disable a previously working list.
-			# Reuse only a cached binary that the currently selected engine still accepts.
+		# A transient HTTP/network failure OR a broken upstream asset must not disable
+		# a previously working list. Accept a download only after the selected engine
+		# validates it; otherwise try the old cache with that same engine.
+		if curl -fLsS --connect-timeout 10 --max-time 120 "$BASE_URL/$name.srs" -o "$tmp" \
+			&& [ -s "$tmp" ] && validate_srs "$bin" "$tmp" "download-$name"; then
+			:
+		else
+			rm -f "$tmp"
 			if [ -s "$LIVE/$name.srs" ] && validate_srs "$bin" "$LIVE/$name.srs" "cached-$name"; then
 				cp "$LIVE/$name.srs" "$tmp" || { rm -rf "$NEXT"; return 1; }
-				log "rulesets: download failed for $name; retaining validated cached copy"
+				log "rulesets: download unavailable or invalid for $name; retaining validated cached copy"
 			else
-				log "rulesets: download failed and no valid cache exists: $name"
+				log "rulesets: download unavailable/invalid and no valid cache exists: $name"
 				rm -rf "$NEXT"
 				return 1
 			fi
-		fi
-		[ -s "$tmp" ] || { log "rulesets: empty file: $name"; rm -rf "$NEXT"; return 1; }
-		if ! validate_srs "$bin" "$tmp" "check-$name"; then
-			log "rulesets: downloaded/cached SRS rejected by sing-box: $name"
-			rm -rf "$NEXT"
-			return 1
 		fi
 		mv -f "$tmp" "$file" || { rm -rf "$NEXT"; return 1; }
 	done <<EOF_LISTS
