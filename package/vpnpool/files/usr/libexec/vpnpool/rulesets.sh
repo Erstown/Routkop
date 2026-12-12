@@ -11,9 +11,10 @@ TXN="$SB_DATA/.rulesets-transaction"
 
 valid_name() {
 	case "$1" in
-		''|*[!a-z0-9_]*) return 1 ;;
+		russia_inside|russia_outside|geoblock|block|porn|news|anime|youtube|hdrezka|tiktok|google_ai|google_play|google_meet|hodca|discord|meta|twitter|cloudflare|cloudfront|digitalocean|hetzner|ovh|telegram|roblox)
+			return 0 ;;
+		*) return 1 ;;
 	esac
-	return 0
 }
 
 validate_srs() { # $1=sing-box binary $2=file $3=tag
@@ -35,7 +36,7 @@ validate_srs() { # $1=sing-box binary $2=file $3=tag
 }
 
 update_sets() {
-	local bin="$1" name file tmp count selected=0
+	local bin="$1" name file tmp selected=0
 	[ -x "$bin" ] || { log "rulesets: sing-box binary is not executable: $bin"; return 1; }
 	rm -rf "$NEXT"
 	mkdir -p "$NEXT" || return 1
