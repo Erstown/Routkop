@@ -438,9 +438,20 @@ while ! "$SB_BIN" check -c "$SB_CONF.new" 2>"$SB_DATA/check.err"; do
 	dropped=$((dropped + 1))
 done
 
-mv "$SB_CONF.new" "$SB_CONF"
+# Keep the config/rule-set pair consistent if the daemon is stopped in this tiny
+# commit window. Signals are deferred until both the new config and its local SRS files
+# are committed; the normal interrupt handler is restored immediately afterwards.
+trap '' INT TERM HUP
+mv "$SB_CONF.new" "$SB_CONF" || {
+	trap on_signal INT TERM HUP
+	fail config_activate_failed
+}
 # sing-box accepted the config referencing the new local rule-sets: discard the rollback copy.
- /usr/libexec/vpnpool/rulesets.sh commit
+/usr/libexec/vpnpool/rulesets.sh commit || {
+	trap on_signal INT TERM HUP
+	fail rulesets_commit_failed
+}
+trap on_signal INT TERM HUP
 # the xray sidecar's config goes with it (none: no XHTTP node -> the daemon stops xray)
 if [ -s "$XRAY_NEW" ]; then
 	mv "$XRAY_NEW" "$XRAY_CONF"
