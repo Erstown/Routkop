@@ -38,6 +38,9 @@ validate_srs() { # $1=sing-box binary $2=file $3=tag
 update_sets() {
 	local bin="$1" name file tmp selected=0
 	[ -x "$bin" ] || { log "rulesets: sing-box binary is not executable: $bin"; return 1; }
+	# Recover an interrupted previous build before touching its rollback directory. This also
+	# covers power loss between swapping LIVE/NEXT and the later config validation/commit.
+	[ -f "$TXN" ] && rollback_sets
 	rm -rf "$NEXT"
 	mkdir -p "$NEXT" || return 1
 
