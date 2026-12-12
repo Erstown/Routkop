@@ -77,16 +77,22 @@ EOF_LISTS
 	# Keep an explicit empty directory when no communities are selected: generator will emit
 	# no rule-set references and the previous selection must not remain active.
 	rm -f "$NEXT"/*.part
+	mkdir -p "$SB_DATA" || { rm -rf "$NEXT"; return 1; }
 	rm -rf "$PREV"
-	if [ -d "$LIVE" ]; then mv "$LIVE" "$PREV" || { rm -rf "$NEXT"; return 1; fi
-	else mkdir -p "$PREV" || { rm -rf "$NEXT"; return 1; }
+	# Write the transaction marker BEFORE changing LIVE. On interruption, rollback checks
+	# whether PREV exists: if not, the original LIVE directory was never moved.
+	: > "$TXN" || { rm -rf "$NEXT"; return 1; }
+	if [ -d "$LIVE" ]; then
+		mv "$LIVE" "$PREV" || { rm -rf "$NEXT" "$TXN"; return 1; }
+	else
+		mkdir -p "$PREV" || { rm -rf "$NEXT" "$TXN"; return 1; }
 	fi
 	mv "$NEXT" "$LIVE" || {
+		rm -rf "$LIVE"
 		[ -d "$PREV" ] && mv "$PREV" "$LIVE"
+		rm -f "$TXN"
 		return 1
 	}
-	mkdir -p "$SB_DATA"
-	: > "$TXN"
 	log "rulesets: staged $selected selected rule-set(s)"
 	return 0
 }
@@ -98,8 +104,13 @@ commit_sets() {
 
 rollback_sets() {
 	[ -f "$TXN" ] || return 0
-	rm -rf "$LIVE"
-	[ -d "$PREV" ] && mv "$PREV" "$LIVE"
+	# PREV is created only after the marker. If it is absent, interruption happened
+	# before LIVE was moved and the current LIVE directory must be left untouched.
+	if [ -d "$PREV" ]; then
+		rm -rf "$LIVE"
+		mv "$PREV" "$LIVE" || return 1
+	fi
+	rm -rf "$NEXT"
 	rm -f "$TXN"
 	log "rulesets: previous rule-set cache restored"
 	return 0
