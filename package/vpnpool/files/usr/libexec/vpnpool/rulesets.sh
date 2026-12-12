@@ -50,7 +50,7 @@ update_sets() {
 
 	# Read list values through OpenWrt's UCI shell API rather than parsing
 	# "uci show" output: section aliases and quoting differ across UCI builds.
-	local list_file="$SB_DATA/.rulesets-selected.$"
+	local list_file="$SB_DATA/.rulesets-selected.$$"
 	mkdir -p "$SB_DATA" || { rm -rf "$NEXT"; return 1; }
 	: > "$list_file" || { rm -rf "$NEXT"; return 1; }
 	[ -r /lib/functions.sh ] || { log "rulesets: UCI shell library is unavailable"; rm -f "$list_file"; rm -rf "$NEXT"; return 1; }
