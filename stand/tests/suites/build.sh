@@ -103,6 +103,30 @@ expect_true "previous live marker remains" [ -s /etc/vpnpool/rulesets/previous.m
 expect_true "no partial telegram SRS installed" [ ! -e /etc/vpnpool/rulesets/telegram.srs ]
 end
 
+# ---- interrupted SRS activation: restore the previous directory when the swap began ----
+reset_state
+mkdir -p /etc/vpnpool/rulesets /etc/vpnpool/.rulesets.previous /tmp/vpnpool
+printf 'new-live\\n' > /etc/vpnpool/rulesets/new.marker
+printf 'old-live\\n' > /etc/vpnpool/.rulesets.previous/old.marker
+: > /tmp/vpnpool/.rulesets-transaction
+/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
+begin "build/rulesets-interrupted-swap-restores-previous"
+expect_true "old live directory restored" [ -s /etc/vpnpool/rulesets/old.marker ]
+expect_true "new live directory discarded" [ ! -e /etc/vpnpool/rulesets/new.marker ]
+expect_true "transaction marker cleared" [ ! -e /tmp/vpnpool/.rulesets-transaction ]
+end
+
+# ---- marker created before the old directory moved: rollback must preserve the untouched LIVE ----
+reset_state
+mkdir -p /etc/vpnpool/rulesets /tmp/vpnpool
+printf 'untouched-live\\n' > /etc/vpnpool/rulesets/keep.marker
+: > /tmp/vpnpool/.rulesets-transaction
+/usr/libexec/vpnpool/rulesets.sh rollback >/dev/null 2>&1
+begin "build/rulesets-interrupted-before-swap-preserves-live"
+expect_true "original live directory remains" [ -s /etc/vpnpool/rulesets/keep.marker ]
+expect_true "transaction marker cleared" [ ! -e /tmp/vpnpool/.rulesets-transaction ]
+end
+
 # ---- poison: port out of range ----
 printf '%s\n%s\n' "$GOOD" "vless://$U@203.0.113.50:70000?type=tcp&security=tls&sni=p.example#Port70000" > "$SUB"
 run_build "$SUB"
