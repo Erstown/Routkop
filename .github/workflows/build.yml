@@ -9,7 +9,7 @@ name: Build .ipk + .apk
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, routkop-routing-engine ]
     paths:
       - 'package/**'
       - 'stand/**'
