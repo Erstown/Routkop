@@ -363,13 +363,9 @@ else if (antidpi == '1' || antidpi == 'on')
 push(rules, { inbound: [ 'test-mixed-in' ], outbound: 'proxy' });
 if (length(node_tags))
 	push(rules, { inbound: [ 'node-test-in' ], outbound: 'vpnpool-test' });
-if (length(comm_tags))
-	push(rules, { rule_set: comm_tags, outbound: listed_ob });
-if (length(domains))
-	push(rules, { domain_suffix: domains, outbound: listed_ob });
-
-// Adaptive routing: domains auto-detected as blocked-for-direct (adaptive.sh) always
-// go through the proxy, regardless of selective/exclude mode.
+// Adaptive domains have the highest user-routing priority: they were explicitly
+// detected as unreachable through DIRECT and must stay on the proxy even when a community
+// rule-set would otherwise send the same domain DIRECT in exclude mode.
 let adaptive = opt('main', 'adaptive_routing', '0');
 let auto_domains = uci.get('vpnpool', 'routing', 'auto_domain') ?? [];
 if (type(auto_domains) != 'array')
@@ -379,6 +375,13 @@ for (let d in auto_domains)
 	if (length(d)) push(auto_dom_clean, d);
 if (adaptive == '1' && length(auto_dom_clean))
 	push(rules, { domain_suffix: auto_dom_clean, outbound: 'proxy' });
+
+// Explicit user domains take precedence over community sets. Both use the selected
+// include/exclude direction; the community lists remain the broader fallback.
+if (length(domains))
+	push(rules, { domain_suffix: domains, outbound: listed_ob });
+if (length(comm_tags))
+	push(rules, { rule_set: comm_tags, outbound: listed_ob });
 
 let route = {
 	rules: rules,
